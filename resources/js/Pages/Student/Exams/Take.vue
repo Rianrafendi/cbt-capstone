@@ -11,7 +11,7 @@ import {
     XCircleIcon,
     DocumentTextIcon,
     ExclamationTriangleIcon,
-    PaperAirplaneIcon
+    PaperAirplaneIcon,
 } from '@heroicons/vue/24/outline'
 
 const props = defineProps({
@@ -28,6 +28,18 @@ const timeLeft = ref(Math.floor(props.timeRemaining))
 const showSubmitModal = ref(false)
 const isSubmitting = ref(false)
 const staticQuestions = ref([])
+
+// Anti-Cheat State
+const fullscreenWarningCount = ref(0)
+const tabWarningCount = ref(0)
+const showWarning = ref(false)
+const warningMessage = ref('')
+const isFullscreenActive = ref(false)
+const isTabFocused = ref(true)
+
+// Interval IDs
+let fullscreenCheckInterval = null
+let focusCheckInterval = null
 
 // Inisialisasi answers
 const initAnswers = () => {
@@ -55,15 +67,13 @@ const answeredCount = computed(() => Object.keys(answers.value).length)
 const unansweredCount = computed(() => totalQuestions.value - answeredCount.value)
 const progress = computed(() => totalQuestions.value > 0 ? (answeredCount.value / totalQuestions.value) * 100 : 0)
 
-// Format waktu (tanpa desimal)
+// Format waktu
 const formatTime = (seconds) => {
     if (seconds < 0) return '00:00:00'
-    
     const totalSeconds = Math.floor(seconds)
     const hours = Math.floor(totalSeconds / 3600)
     const minutes = Math.floor((totalSeconds % 3600) / 60)
     const secs = totalSeconds % 60
-    
     return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
 }
 
@@ -72,6 +82,157 @@ const timeWarning = computed(() => {
     if (timeLeft.value <= 300) return 'text-orange-600'
     return 'text-gray-700'
 })
+
+// ============================================
+// ANTI-KECURANGAN FEATURES (INTERVAL CHECKER)
+// ============================================
+
+// Fullscreen
+const enterFullscreen = () => {
+    const elem = document.documentElement
+    if (elem.requestFullscreen) {
+        elem.requestFullscreen()
+    } else if (elem.webkitRequestFullscreen) {
+        elem.webkitRequestFullscreen()
+    } else if (elem.msRequestFullscreen) {
+        elem.msRequestFullscreen()
+    }
+    isFullscreenActive.value = true
+}
+
+const exitFullscreen = () => {
+    if (document.exitFullscreen) {
+        document.exitFullscreen()
+    } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen()
+    } else if (document.msExitFullscreen) {
+        document.msExitFullscreen()
+    }
+    isFullscreenActive.value = false
+}
+
+const isFullscreen = () => {
+    return !!(document.fullscreenElement ||
+              document.webkitFullscreenElement ||
+              document.msFullscreenElement)
+}
+
+// Disable Right Click
+const disableRightClick = (e) => {
+    e.preventDefault()
+    showWarningMessage('Klik kanan dinonaktifkan selama ujian!')
+}
+
+// Disable Keyboard Shortcuts
+const disableKeyboardShortcuts = (e) => {
+    // Blokir ESC (keluar fullscreen)
+    if (e.key === 'Escape') {
+        e.preventDefault()
+        showWarningMessage('Tombol ESC dinonaktifkan! Gunakan tombol "Selesai Ujian".')
+        return false
+    }
+    
+    // Blokir F11 (fullscreen)
+    if (e.key === 'F11') {
+        e.preventDefault()
+        return false
+    }
+    
+    // Blokir F12, Ctrl+Shift+I, Ctrl+Shift+J, Ctrl+U, Ctrl+P, Ctrl+C, Ctrl+V, Ctrl+A
+    if (
+        e.key === 'F12' ||
+        (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'J' || e.key === 'C')) ||
+        (e.ctrlKey && e.key === 'U') ||
+        (e.ctrlKey && (e.key === 'p' || e.key === 'P')) ||
+        (e.ctrlKey && (e.key === 'c' || e.key === 'C')) ||
+        (e.ctrlKey && (e.key === 'v' || e.key === 'V')) ||
+        (e.ctrlKey && (e.key === 'a' || e.key === 'A')) ||
+        (e.ctrlKey && (e.key === 'w' || e.key === 'W')) ||
+        (e.ctrlKey && (e.key === 't' || e.key === 'T')) ||
+        (e.ctrlKey && (e.key === 'n' || e.key === 'N'))
+    ) {
+        e.preventDefault()
+        showWarningMessage('Shortcut keyboard dinonaktifkan selama ujian!')
+        return false
+    }
+}
+
+// ============================================
+// INTERVAL CHECKERS (Memastikan Deteksi Akurat)
+// ============================================
+
+// Check Fullscreen setiap 1 detik
+const startFullscreenChecker = () => {
+    fullscreenCheckInterval = setInterval(() => {
+        const currentlyFullscreen = isFullscreen()
+        
+        if (!currentlyFullscreen && isFullscreenActive.value) {
+            // User keluar dari fullscreen
+            isFullscreenActive.value = false
+            fullscreenWarningCount.value++
+            console.log(`[FULLSCREEN] Warning ${fullscreenWarningCount.value}/3`)
+            
+            if (fullscreenWarningCount.value === 1) {
+                showWarningMessage('⚠️ Peringatan 1/3! Ujian harus dalam mode fullscreen.')
+                setTimeout(() => enterFullscreen(), 300)
+            } else if (fullscreenWarningCount.value === 2) {
+                showWarningMessage('⚠️ Peringatan 2/3! 1x lagi ujian akan diakhiri!')
+                setTimeout(() => enterFullscreen(), 300)
+            } else if (fullscreenWarningCount.value >= 3) {
+                showWarningMessage('❌ Anda keluar fullscreen 3x. Ujian diakhiri!')
+                clearInterval(fullscreenCheckInterval)
+                setTimeout(() => {
+                    alert('Anda telah melanggar aturan ujian (keluar fullscreen 3x). Ujian akan diakhiri.')
+                    submitExam(true)
+                }, 500)
+            }
+        } else if (currentlyFullscreen && !isFullscreenActive.value) {
+            // User masuk fullscreen
+            isFullscreenActive.value = true
+        }
+    }, 1000)
+}
+
+// Check Tab Focus setiap 1 detik
+const startFocusChecker = () => {
+    focusCheckInterval = setInterval(() => {
+        const hasFocus = document.hasFocus()
+        const isVisible = !document.hidden
+        
+        if (!hasFocus || !isVisible) {
+            if (isTabFocused.value) {
+                // Baru saja kehilangan fokus
+                isTabFocused.value = false
+                tabWarningCount.value++
+                console.log(`[TAB] Warning ${tabWarningCount.value}/3`)
+                
+                if (tabWarningCount.value === 1) {
+                    showWarningMessage('⚠️ Peringatan 1/3! Jangan pindah tab/aplikasi!')
+                } else if (tabWarningCount.value === 2) {
+                    showWarningMessage('⚠️ Peringatan 2/3! 1x lagi ujian akan diakhiri!')
+                } else if (tabWarningCount.value >= 3) {
+                    showWarningMessage('❌ Anda pindah tab 3x. Ujian diakhiri!')
+                    clearInterval(focusCheckInterval)
+                    setTimeout(() => {
+                        alert('Anda telah melanggar aturan ujian (pindah tab 3x). Ujian akan diakhiri.')
+                        submitExam(true)
+                    }, 500)
+                }
+            }
+        } else {
+            isTabFocused.value = true
+        }
+    }, 1000)
+}
+
+// Show warning message
+const showWarningMessage = (message) => {
+    warningMessage.value = message
+    showWarning.value = true
+    setTimeout(() => {
+        showWarning.value = false
+    }, 4000)
+}
 
 // Timer
 let timerInterval = null
@@ -90,11 +251,29 @@ onMounted(() => {
     staticQuestions.value = JSON.parse(JSON.stringify(props.questions))
     answers.value = initAnswers()
     startTimer()
+    
+    // Reset warning counts
+    fullscreenWarningCount.value = 0
+    tabWarningCount.value = 0
+    
+    // Anti-Kecurangan
+    setTimeout(() => enterFullscreen(), 200)
+    startFullscreenChecker()
+    startFocusChecker()
+    
+    document.addEventListener('contextmenu', disableRightClick)
+    document.addEventListener('keydown', disableKeyboardShortcuts)
     window.addEventListener('beforeunload', handleBeforeUnload)
 })
 
 onUnmounted(() => {
     if (timerInterval) clearInterval(timerInterval)
+    if (fullscreenCheckInterval) clearInterval(fullscreenCheckInterval)
+    if (focusCheckInterval) clearInterval(focusCheckInterval)
+    
+    // Cleanup
+    document.removeEventListener('contextmenu', disableRightClick)
+    document.removeEventListener('keydown', disableKeyboardShortcuts)
     window.removeEventListener('beforeunload', handleBeforeUnload)
 })
 
@@ -122,7 +301,7 @@ const prevQuestion = () => {
     }
 }
 
-// Simpan jawaban dengan Axios
+// Simpan jawaban
 const saveAnswer = (questionIndex, answer) => {
     answers.value = {
         ...answers.value,
@@ -154,6 +333,12 @@ const submitExam = (autoSubmit = false) => {
     isSubmitting.value = true
     
     if (timerInterval) clearInterval(timerInterval)
+    if (fullscreenCheckInterval) clearInterval(fullscreenCheckInterval)
+    if (focusCheckInterval) clearInterval(focusCheckInterval)
+    
+    if (isFullscreen()) {
+        exitFullscreen()
+    }
     
     router.post(`/student/exams/${props.exam.id}/submit`, {}, {
         onSuccess: () => {
@@ -162,6 +347,9 @@ const submitExam = (autoSubmit = false) => {
         onError: () => {
             isSubmitting.value = false
             startTimer()
+            startFullscreenChecker()
+            startFocusChecker()
+            enterFullscreen()
         },
         onFinish: () => {
             isSubmitting.value = false
@@ -172,7 +360,18 @@ const submitExam = (autoSubmit = false) => {
 
 <template>
     <AuthenticatedLayout>
-        <div class="min-h-screen bg-gray-100">
+        <div class="min-h-screen bg-gray-100 select-none">
+            
+            <!-- Warning Toast -->
+            <div v-if="showWarning" 
+                 class="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-lg shadow-lg"
+                 :class="warningMessage.includes('❌') ? 'bg-red-600 text-white' : 'bg-yellow-500 text-white'">
+                <div class="flex items-center">
+                    <ExclamationTriangleIcon class="w-5 h-5 mr-2" />
+                    {{ warningMessage }}
+                </div>
+            </div>
+            
             <!-- Header dengan Timer -->
             <div class="bg-white border-b border-gray-200 sticky top-0 z-10 shadow-sm">
                 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
@@ -191,7 +390,7 @@ const submitExam = (autoSubmit = false) => {
                             </div>
                             
                             <button @click="showSubmitModal = true" 
-                                    class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 flex items-center transition-colors">
+                                    class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 flex items-center">
                                 <PaperAirplaneIcon class="w-4 h-4 mr-2" />
                                 Selesai Ujian
                             </button>
@@ -229,7 +428,6 @@ const submitExam = (autoSubmit = false) => {
                     
                     <!-- Opsi Jawaban -->
                     <div class="space-y-3">
-                        <!-- Opsi A -->
                         <label v-if="currentQuestion.option_a"
                                class="flex items-start p-4 border rounded-lg cursor-pointer transition-colors hover:bg-gray-50"
                                :class="answers[currentIndex] === 'A' ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200'">
@@ -247,7 +445,6 @@ const submitExam = (autoSubmit = false) => {
                                            class="w-5 h-5 text-indigo-600 ml-2" />
                         </label>
                         
-                        <!-- Opsi B -->
                         <label v-if="currentQuestion.option_b"
                                class="flex items-start p-4 border rounded-lg cursor-pointer transition-colors hover:bg-gray-50"
                                :class="answers[currentIndex] === 'B' ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200'">
@@ -265,7 +462,6 @@ const submitExam = (autoSubmit = false) => {
                                            class="w-5 h-5 text-indigo-600 ml-2" />
                         </label>
                         
-                        <!-- Opsi C -->
                         <label v-if="currentQuestion.option_c"
                                class="flex items-start p-4 border rounded-lg cursor-pointer transition-colors hover:bg-gray-50"
                                :class="answers[currentIndex] === 'C' ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200'">
@@ -283,7 +479,6 @@ const submitExam = (autoSubmit = false) => {
                                            class="w-5 h-5 text-indigo-600 ml-2" />
                         </label>
                         
-                        <!-- Opsi D -->
                         <label v-if="currentQuestion.option_d"
                                class="flex items-start p-4 border rounded-lg cursor-pointer transition-colors hover:bg-gray-50"
                                :class="answers[currentIndex] === 'D' ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200'">
@@ -301,7 +496,6 @@ const submitExam = (autoSubmit = false) => {
                                            class="w-5 h-5 text-indigo-600 ml-2" />
                         </label>
                         
-                        <!-- Opsi E -->
                         <label v-if="currentQuestion.option_e"
                                class="flex items-start p-4 border rounded-lg cursor-pointer transition-colors hover:bg-gray-50"
                                :class="answers[currentIndex] === 'E' ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200'">
@@ -325,14 +519,14 @@ const submitExam = (autoSubmit = false) => {
                 <div class="flex justify-between items-center">
                     <button @click="prevQuestion" 
                             :disabled="currentIndex === 0"
-                            class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed flex items-center transition-colors">
+                            class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed flex items-center">
                         <ChevronLeftIcon class="w-4 h-4 mr-1" />
                         Sebelumnya
                     </button>
                     
                     <button @click="nextQuestion" 
                             :disabled="currentIndex === totalQuestions - 1"
-                            class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed flex items-center transition-colors">
+                            class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed flex items-center">
                         Selanjutnya
                         <ChevronRightIcon class="w-4 h-4 ml-1" />
                     </button>
@@ -371,6 +565,17 @@ const submitExam = (autoSubmit = false) => {
                         </div>
                     </div>
                 </div>
+                
+                <!-- Anti-Cheat Notice -->
+                <div class="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+                    <p class="text-xs text-yellow-700 flex items-center">
+                        <ExclamationTriangleIcon class="w-4 h-4 mr-1" />
+                        Ujian dalam mode pengawasan. Keluar fullscreen atau pindah tab 3x akan mengakhiri ujian.
+                        <span class="ml-2 font-medium">
+                            (Fullscreen: {{ fullscreenWarningCount }}/3 | Tab: {{ tabWarningCount }}/3)
+                        </span>
+                    </p>
+                </div>
             </div>
         </div>
 
@@ -391,14 +596,8 @@ const submitExam = (autoSubmit = false) => {
                 <div class="bg-gray-50 rounded-lg p-4 mb-4">
                     <p class="text-sm text-gray-700">
                         <span class="font-medium">Total Soal:</span> {{ totalQuestions }}<br>
-                        <span class="font-medium">Terjawab:</span> 
-                        <span :class="answeredCount === totalQuestions ? 'text-green-600' : 'text-orange-600'">
-                            {{ answeredCount }}
-                        </span><br>
-                        <span class="font-medium">Belum Terjawab:</span> 
-                        <span :class="unansweredCount > 0 ? 'text-red-600' : 'text-gray-700'">
-                            {{ unansweredCount }}
-                        </span>
+                        <span class="font-medium">Terjawab:</span> {{ answeredCount }}<br>
+                        <span class="font-medium">Belum Terjawab:</span> {{ unansweredCount }}
                     </p>
                 </div>
                 
@@ -408,16 +607,11 @@ const submitExam = (autoSubmit = false) => {
                 </div>
                 
                 <div class="flex justify-end space-x-3">
-                    <button @click="showSubmitModal = false" 
-                            class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 flex items-center transition-colors">
-                        <XCircleIcon class="w-4 h-4 mr-1" />
+                    <button @click="showSubmitModal = false" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg">
                         Batal
                     </button>
-                    <button @click="submitExam(false)" 
-                            :disabled="isSubmitting"
-                            class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 flex items-center transition-colors">
-                        <CheckCircleIcon class="w-4 h-4 mr-1" />
-                        {{ isSubmitting ? 'Mengirim...' : 'Ya, Selesai Ujian' }}
+                    <button @click="submitExam(false)" class="px-4 py-2 bg-indigo-600 text-white rounded-lg">
+                        Ya, Selesai Ujian
                     </button>
                 </div>
             </div>
@@ -428,5 +622,8 @@ const submitExam = (autoSubmit = false) => {
 <style scoped>
 .prose {
     max-width: 100%;
+}
+.select-none {
+    user-select: none;
 }
 </style>

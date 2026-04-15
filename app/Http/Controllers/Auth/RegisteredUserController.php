@@ -36,6 +36,8 @@ class RegisteredUserController extends Controller
             'nisn' => 'required|string|max:20|unique:'.User::class,
             'class' => 'required|in:X,XI,XII',
             'major' => 'required|in:IPA,IPS,Bahasa',
+            'phone' => 'nullable|string|max:20',
+            'address' => 'nullable|string',
             'gender' => 'required|in:L,P',
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
         ]);
@@ -46,6 +48,8 @@ class RegisteredUserController extends Controller
             'nisn' => $request->nisn,
             'class' => $request->class,
             'major' => $request->major,
+            'phone' => $request->phone,
+            'address' => $request->address,
             'gender' => $request->gender,
             'role' => 'student',
             'password' => Hash::make($request->password),

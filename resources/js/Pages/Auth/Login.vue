@@ -155,7 +155,7 @@ const submit = () => {
 
             <!-- Footer -->
             <p class="mt-8 text-center text-xs text-gray-500">
-                &copy; 2025 CBT Application. All rights reserved.
+                &copy; 2026 CBT Application. All rights reserved.
             </p>
         </div>
     </div>

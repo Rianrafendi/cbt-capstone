@@ -95,18 +95,14 @@ class ExamController extends Controller
     $availableQuestions = Question::where('subject_id', $exam->subject_id)
         ->where(function($query) use ($exam) {
             // Soal yang sesuai dengan kelas & jurusan ujian
-            $query->where('class_level', $exam->class_level)
+            $query->where(function($q) use ($exam) {
+                $q->where('class_level', $exam->class_level)
                   ->where('major', $exam->major);
-        })
-        ->orWhere(function($query) use ($exam) {
+            })
             // ATAU soal dengan jurusan Umum (bisa diakses semua)
-            $query->where('subject_id', $exam->subject_id)
-                  ->where('major', 'Umum');
-        })
-        ->orWhere(function($query) use ($exam) {
+            ->orWhere('major', 'Umum')
             // ATAU soal yang class_level-nya null (backward compatibility)
-            $query->where('subject_id', $exam->subject_id)
-                  ->whereNull('class_level');
+            ->orWhereNull('class_level');
         })
         ->with('subject')
         ->get();

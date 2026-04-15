@@ -16,6 +16,7 @@ class StudentsImport implements ToModel, WithHeadingRow, WithValidation, SkipsOn
     use SkipsFailures;
     
     private $imported = 0;
+    private $skipped = 0;
 
     public function model(array $row)
     {
@@ -26,6 +27,20 @@ class StudentsImport implements ToModel, WithHeadingRow, WithValidation, SkipsOn
         $phone = isset($row['telepon']) ? (string) $row['telepon'] : null;
         $nisn = isset($row['nisn']) ? (string) $row['nisn'] : null;
         
+        // Validasi kelas (harus X, XI, atau XII)
+        $class = $row['kelas'] ?? null;
+        if ($class && !in_array($class, ['X', 'XI', 'XII'])) {
+            $this->skipped++;
+            \Log::warning("Row skipped: Invalid class '{$class}'");
+            return null;
+        }
+        
+        // Validasi jurusan (harus IPA, IPS, Bahasa, atau Umum)
+        $major = $row['jurusan'] ?? 'Umum';
+        if (!in_array($major, ['IPA', 'IPS', 'Bahasa', 'Umum'])) {
+            $major = 'Umum';
+        }
+        
         // Cek apakah user sudah ada
         $existingUser = User::where('email', $row['email'])
                             ->orWhere('nisn', $nisn)
@@ -34,7 +49,8 @@ class StudentsImport implements ToModel, WithHeadingRow, WithValidation, SkipsOn
         if ($existingUser) {
             $existingUser->update([
                 'name'     => $row['nama'],
-                'class'    => $row['kelas'] ?? null,
+                'class'    => $class,
+                'major'    => $major,
                 'phone'    => $phone,
                 'address'  => $row['alamat'] ?? null,
                 'gender'   => $row['jenis_kelamin'] ?? null,
@@ -49,7 +65,8 @@ class StudentsImport implements ToModel, WithHeadingRow, WithValidation, SkipsOn
             'name'     => $row['nama'],
             'email'    => $row['email'],
             'nisn'     => $nisn,
-            'class'    => $row['kelas'] ?? null,
+            'class'    => $class,
+            'major'    => $major,
             'phone'    => $phone,
             'address'  => $row['alamat'] ?? null,
             'gender'   => $row['jenis_kelamin'] ?? null,
@@ -64,10 +81,23 @@ class StudentsImport implements ToModel, WithHeadingRow, WithValidation, SkipsOn
             'nama' => 'required|max:255',
             'email' => 'required|email',
             'nisn' => 'required',
-            'kelas' => 'nullable|max:50',
+            'kelas' => 'nullable|in:X,XI,XII',
+            'jurusan' => 'nullable|in:IPA,IPS,Bahasa,Umum',
             'telepon' => 'nullable',
             'alamat' => 'nullable',
             'jenis_kelamin' => 'nullable|in:L,P',
+        ];
+    }
+
+    public function customValidationMessages()
+    {
+        return [
+            'nama.required' => 'Nama siswa wajib diisi',
+            'email.required' => 'Email wajib diisi',
+            'email.email' => 'Format email tidak valid',
+            'nisn.required' => 'NISN wajib diisi',
+            'kelas.in' => 'Kelas harus X, XI, atau XII',
+            'jurusan.in' => 'Jurusan harus IPA, IPS, Bahasa, atau Umum',
         ];
     }
 
@@ -86,5 +116,10 @@ class StudentsImport implements ToModel, WithHeadingRow, WithValidation, SkipsOn
     public function getImportedCount()
     {
         return $this->imported;
+    }
+    
+    public function getSkippedCount()
+    {
+        return $this->skipped;
     }
 }

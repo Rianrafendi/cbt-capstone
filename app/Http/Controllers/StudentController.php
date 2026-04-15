@@ -24,7 +24,8 @@ class StudentController extends Controller
                 $q->where('name', 'like', "%{$search}%")
                   ->orWhere('nisn', 'like', "%{$search}%")
                   ->orWhere('email', 'like', "%{$search}%")
-                  ->orWhere('class', 'like', "%{$search}%");
+                  ->orWhere('class', 'like', "%{$search}%")
+                  ->orWhere('major', 'like', "%{$search}%");
             });
         }
 
@@ -33,15 +34,24 @@ class StudentController extends Controller
             $query->where('class', $request->class);
         }
 
+        // Filter berdasarkan jurusan
+        if ($request->has('major') && $request->major != '') {
+            $query->where('major', $request->major);
+        }
+
         $students = $query->paginate(10)->withQueryString();
         
         // Ambil daftar kelas unik untuk filter
         $classes = User::students()->distinct()->pluck('class')->filter();
+        
+        // Ambil daftar jurusan unik untuk filter
+        $majors = User::students()->distinct()->pluck('major')->filter();
 
         return Inertia::render('Students/Index', [
             'students' => $students,
             'classes' => $classes,
-            'filters' => $request->only(['search', 'class'])
+            'majors' => $majors,
+            'filters' => $request->only(['search', 'class', 'major'])
         ]);
     }
 
@@ -58,7 +68,8 @@ class StudentController extends Controller
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email',
             'nisn' => 'required|string|unique:users,nisn',
-            'class' => 'required|string|max:50',
+            'class' => 'required|in:X,XI,XII',
+            'major' => 'required|in:IPA,IPS,Bahasa',
             'phone' => 'nullable|string|max:20',
             'address' => 'nullable|string',
             'gender' => 'required|in:L,P',
@@ -73,6 +84,7 @@ class StudentController extends Controller
             'email' => $request->email,
             'nisn' => $request->nisn,
             'class' => $request->class,
+            'major' => $request->major,
             'phone' => $request->phone,
             'address' => $request->address,
             'gender' => $request->gender,
@@ -99,7 +111,8 @@ class StudentController extends Controller
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email,' . $student->id,
             'nisn' => 'required|string|unique:users,nisn,' . $student->id,
-            'class' => 'required|string|max:50',
+            'class' => 'required|in:X,XI,XII',
+            'major' => 'required|in:IPA,IPS,Bahasa',
             'phone' => 'nullable|string|max:20',
             'address' => 'nullable|string',
             'gender' => 'required|in:L,P',
@@ -110,7 +123,7 @@ class StudentController extends Controller
         }
 
         $student->update($request->only([
-            'name', 'email', 'nisn', 'class', 'phone', 'address', 'gender'
+            'name', 'email', 'nisn', 'class', 'major', 'phone', 'address', 'gender'
         ]));
 
         return redirect()->route('students.index')
@@ -128,39 +141,39 @@ class StudentController extends Controller
 
     // Import siswa dari Excel
     public function import(Request $request)
-{
-    $request->validate([
-        'file' => 'required|mimes:xlsx,xls,csv|max:10240'
-    ]);
+    {
+        $request->validate([
+            'file' => 'required|mimes:xlsx,xls,csv|max:10240'
+        ]);
 
-    try {
-        $import = new StudentsImport;
-        Excel::import($import, $request->file('file'));
-        
-        $importedCount = $import->getImportedCount();
-        
-        \Log::info("Import completed. Imported: {$importedCount}");
-        
-        return redirect()->route('students.index')
-            ->with('success', "Data siswa berhasil diimport! ($importedCount data)");
+        try {
+            $import = new StudentsImport;
+            Excel::import($import, $request->file('file'));
             
-    } catch (\Maatwebsite\Excel\Validators\ValidationException $e) {
-        $failures = $e->failures();
-        $errors = [];
-        
-        foreach ($failures as $failure) {
-            $errors[] = "Baris {$failure->row()}: " . implode(', ', $failure->errors());
+            $importedCount = $import->getImportedCount();
+            
+            \Log::info("Import completed. Imported: {$importedCount}");
+            
+            return redirect()->route('students.index')
+                ->with('success', "Data siswa berhasil diimport! ($importedCount data)");
+                
+        } catch (\Maatwebsite\Excel\Validators\ValidationException $e) {
+            $failures = $e->failures();
+            $errors = [];
+            
+            foreach ($failures as $failure) {
+                $errors[] = "Baris {$failure->row()}: " . implode(', ', $failure->errors());
+            }
+            
+            \Log::error('Import validation failed: ' . implode(' | ', $errors));
+            
+            return back()->with('error', 'Validasi gagal: ' . implode(' | ', $errors));
+            
+        } catch (\Exception $e) {
+            \Log::error('Import error: ' . $e->getMessage());
+            \Log::error($e->getTraceAsString());
+            
+            return back()->with('error', 'Gagal import data: ' . $e->getMessage());
         }
-        
-        \Log::error('Import validation failed: ' . implode(' | ', $errors));
-        
-        return back()->with('error', 'Validasi gagal: ' . implode(' | ', $errors));
-        
-    } catch (\Exception $e) {
-        \Log::error('Import error: ' . $e->getMessage());
-        \Log::error($e->getTraceAsString());
-        
-        return back()->with('error', 'Gagal import data: ' . $e->getMessage());
     }
-}
 }
