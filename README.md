@@ -62,20 +62,20 @@ Aplikasi **Computer Based Test (CBT)** berbasis web yang dibangun menggunakan **
 
 ### 1. Clone Repository
 
-```bash
+```
 git clone https://github.com/username/cbt-capstone.git
 cd cbt-capstone
 
 2. Install Backend Dependencies
-bash
+
 composer install
 
 3. Install Frontend Dependencies
-bash
+
 npm install
 
 4. Setup Environment
-bash
+
 cp .env.example .env
 php artisan key:generate
 
@@ -93,7 +93,7 @@ DB_PASSWORD=
 APP_TIMEZONE=Asia/Jakarta
 
 6. Jalankan Migration & Seeder
-bash
+
 php artisan migrate:fresh --seed
 
 Seeder akan otomatis membuat:
@@ -103,11 +103,11 @@ Admin Account
 7. Jalankan Aplikasi
 Terminal 1 (Laravel):
 
-bash
+
 php artisan serve
 Terminal 2 (Vite):
 
-bash
+
 npm run dev
 
 8. Akses Aplikasi
